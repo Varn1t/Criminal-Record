@@ -2,6 +2,7 @@ import psycopg2
 import time
 import os
 from datetime import date
+from dotenv import load_dotenv
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -9,10 +10,20 @@ from rich.prompt import Prompt, IntPrompt
 from rich import print as rprint
 
 console = Console()
+load_dotenv()
 
-# NOTE: Replace 'Hewitt_0207' with your actual PostgreSQL postgres user password if needed
 try:
-    conn = psycopg2.connect(host='localhost',dbname='crime',user='postgres',password='your_password_here')
+    host = os.getenv('DB_HOST', 'localhost')
+    dbname = os.getenv('DB_NAME', 'crime')
+    user = os.getenv('DB_USER', 'postgres')
+    password = os.getenv('DB_PASSWORD', 'your_password_here')
+    
+    conn = psycopg2.connect(
+        host=host,
+        dbname=dbname,
+        user=user,
+        password=password
+    )
     conn.autocommit = True
     cursor = conn.cursor()
 except Exception as e:
@@ -36,7 +47,7 @@ def login():
         uname = Prompt.ask("[cyan]Enter your username[/cyan]")
         upass = Prompt.ask("[cyan]Enter your password[/cyan]")
         
-        cursor.execute("select * from login where name='{}' and pwd ='{}'".format(uname,upass))
+        cursor.execute("select * from login where name=%s and pwd =%s", (uname, upass))
         records = cursor.fetchall()
         
         if len(records) != 1:
@@ -54,9 +65,11 @@ def add_crime_type():
     ipc_section = Prompt.ask("[cyan]Enter IPC section applied for this offence[/cyan]")
     comment = Prompt.ask("[cyan]Enter Any other information[/cyan]")  
     
-    sql = "insert into crime_type(offence_name,ipc_section,details) values('{}','{}','{}');".format(offence_name,ipc_section,comment)
     try:
-        cursor.execute(sql)
+        cursor.execute(
+            "insert into crime_type(offence_name,ipc_section,details) values(%s,%s,%s);",
+            (offence_name, ipc_section, comment)
+        )
         console.print("\n[bold green]✔ New Offence Type added successfully![/bold green]")
     except Exception as e:
         console.print(f"\n[bold red]Error adding record: {e}[/bold red]")
@@ -74,10 +87,11 @@ def add_record():
     status = Prompt.ask("[cyan]Enter current status[/cyan]")
     update_date = date.today()
     
-    sql = "insert into crime_record(offence_type,c_date,complaint_by,address,phone_no,status,update_date) values \
-            ('{}','{}','{}','{}','{}','{}','{}');".format(offence_id, crime_date,complaint_by,address,phone,status,update_date) 
     try:
-        cursor.execute(sql)
+        cursor.execute(
+            "insert into crime_record(offence_type,c_date,complaint_by,address,phone_no,status,update_date) values (%s,%s,%s,%s,%s,%s,%s);",
+            (offence_id, crime_date, complaint_by, address, phone, status, str(update_date))
+        )
         cursor.execute('select max(id) from crime_record;')
         no = cursor.fetchone()
         console.print(f"\n[bold green]✔ New Crime Record added successfully![/bold green]")
@@ -103,9 +117,9 @@ def modify_crime_type_record():
     crime_id = Prompt.ask("[cyan]Enter Crime Type ID[/cyan]")
     value = Prompt.ask("[cyan]Enter new value[/cyan]")
     
-    sql = "update crime_type set "+ field +" = '" + value +"' where id ="+ crime_id +";"
+    sql = f"update crime_type set {field} = %s where id = %s;"
     try:
-        cursor.execute(sql)
+        cursor.execute(sql, (value, crime_id))
         console.print("\n[bold green]✔ Record updated successfully![/bold green]")
     except Exception as e:
         console.print(f"\n[bold red]Error updating record: {e}[/bold red]")
@@ -129,9 +143,9 @@ def modify_record():
     crime_id = Prompt.ask("\n[cyan]Enter Crime Record ID[/cyan]")
     value = Prompt.ask("[cyan]Enter new value[/cyan]")
     
-    sql = "update crime_record set " + field + " = '" + value + "' where id =" + crime_id + ";"
+    sql = f"update crime_record set {field} = %s where id = %s;"
     try:
-        cursor.execute(sql)
+        cursor.execute(sql, (value, crime_id))
         console.print("\n[bold green]✔ Record updated successfully![/bold green]")
     except Exception as e:
         console.print(f"\n[bold red]Error updating record: {e}[/bold red]")
@@ -145,9 +159,8 @@ def delete_record():
     
     confirm = Prompt.ask("[bold yellow]Are you sure you want to delete this record? (y/n)[/bold yellow]", choices=["y", "n"])
     if confirm == "y":
-        sql = "delete from crime_record where id =" + crime_id + ";"
         try:
-            cursor.execute(sql)
+            cursor.execute("delete from crime_record where id = %s;", (crime_id,))
             console.print("\n[bold green]✔ Record deleted successfully![/bold green]")
         except Exception as e:
             console.print(f"\n[bold red]Error deleting record: {e}[/bold red]")
@@ -247,16 +260,16 @@ def search_menu():
     value = Prompt.ask("\n[cyan]Enter value to search[/cyan]")
 
     if choice == 2:
-        sql = "select cr.id,c_date,offence_name,complaint_by,address,phone_no,status,update_date \
+        sql = f"select cr.id,c_date,offence_name,complaint_by,address,phone_no,status,update_date \
           from crime_record cr, crime_type ct where cr.offence_type = ct.id \
-          AND cr." + field + "= " + value + ";"
+          AND cr.{field}= %s;"
     else:
-        sql = "select cr.id,c_date,offence_name,complaint_by,address,phone_no,status,update_date \
+        sql = f"select cr.id,c_date,offence_name,complaint_by,address,phone_no,status,update_date \
           from crime_record cr, crime_type ct where cr.offence_type = ct.id \
-          AND " + field + "= '" + value + "';"
+          AND {field}= %s;"
 
     try:
-        cursor.execute(sql)
+        cursor.execute(sql, (value,))
         results = cursor.fetchall()
         
         if len(results) == 0:
